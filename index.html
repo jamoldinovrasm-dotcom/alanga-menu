@@ -130,6 +130,22 @@ const ICON = {hotdog:"🌭", fastfood:"🍔", garnir:"🍟", ichimlik:"🥤"};
 // Telegram ichidami? (Klaviatura tugmasidan ochilganda initData bo'sh bo'ladi — shuning uchun platform bo'yicha)
 const TGW = window.Telegram && Telegram.WebApp;
 const tg = TGW && TGW.platform && TGW.platform !== "unknown" ? TGW : null;
+// Telegram SDK yuklanmasa ham (sekin internet / bloklangan) Telegram ichida ekanimizni URL va ko'priklardan bilamiz
+const TGH = new URLSearchParams(location.hash.slice(1));
+let TGP = {};
+try { TGP = JSON.parse(sessionStorage.getItem("__telegram__initParams") || "{}"); } catch (e) {}
+const tgParam = k => TGH.get(k) || TGP[k] || "";
+const IN_TG = !!(tg || tgParam("tgWebAppPlatform") || tgParam("tgWebAppVersion") || window.TelegramWebviewProxy ||
+                 (window.webkit && webkit.messageHandlers && webkit.messageHandlers.performAction));
+const TG_INITDATA = (tg && tg.initData) || tgParam("tgWebAppData");
+function tgSend(str) {
+  if (tg && tg.sendData) return tg.sendData(str);
+  const ev = "web_app_data_send", data = JSON.stringify({data: str});
+  if (window.TelegramWebviewProxy) return TelegramWebviewProxy.postEvent(ev, data);
+  if (window.webkit && webkit.messageHandlers && webkit.messageHandlers.performAction)
+    return webkit.messageHandlers.performAction.postMessage(JSON.stringify({eventType: ev, eventData: {data: str}}));
+  window.parent.postMessage(JSON.stringify({eventType: ev, eventData: {data: str}}), "*");
+}
 const qs = new URLSearchParams(location.search);
 let lang = UI[qs.get("lang")] ? qs.get("lang") : "uz";
 let view = "menu", type = "delivery", pay = "cash", lat = null, lon = null, map = null, marker = null;
@@ -287,9 +303,9 @@ function mainAction() {
   if (type === "delivery" && lat === null) { hint(u("need_loc"), "bad"); $("map").scrollIntoView({behavior: "smooth", block: "center"}); return; }
   const payload = {cart, type, pay, addr: $("addr").value.trim(), comment: $("com").value.trim()};
   if (type === "delivery") { payload.lat = +lat.toFixed(6); payload.lon = +lon.toFixed(6); }
-  if (tg && !tg.initData) { try { localStorage.removeItem("alanga-cart"); } catch (e) {} tg.sendData(JSON.stringify(payload)); return; }
+  if (IN_TG && !TG_INITDATA) { try { localStorage.removeItem("alanga-cart"); } catch (e) {} tgSend(JSON.stringify(payload)); return; }
   // initData bor = menyu bot profilidagi tugma/havola orqali ochilgan; sendData faqat pastdagi «Menyu» tugmasida ishlaydi
-  $("dlgText").textContent = u(tg ? "use_kb" : "preview"); $("dlgOk").textContent = u("ok");
+  $("dlgText").textContent = u(IN_TG ? "use_kb" : "preview"); $("dlgOk").textContent = u("ok");
   $("dlgPre").textContent = Object.entries(cart).map(([id, q]) => `${ITEMS[id].name[lang]} × ${q}`).join("\n")
     + `\n\n${u(type)}\n${type === "delivery" ? `📍 ${payload.lat}, ${payload.lon}\n${payload.addr}\n💬 ${payload.comment}\n` : ""}💳 ${u(pay === "click" ? "pay_click" : "pay_cash")}\n${u("total")}: ${fmt(sub() + fees())}`;
   $("dlg").classList.add("on");
